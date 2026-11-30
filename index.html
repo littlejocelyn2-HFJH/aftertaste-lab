@@ -779,10 +779,12 @@ a,.link{color:var(--toast)}
         <button class="btn small" id="copyCode" style="margin-top:8px">複製作品碼</button>
       </div>
     </div>
+    <p class="sent-box" id="padletTip" hidden></p>
     <div id="cardHost"></div>
     <div id="essayHost" hidden></div>
     <div class="actions center no-print">
       <button class="btn" id="dlCard">⬇ 存成海報圖片</button>
+      <button class="btn toast" id="toPadlet" hidden>📌 分享到 Padlet</button>
       <button class="btn ghost" id="fullPoster">🔍 全螢幕看海報</button>
       <button class="btn ghost" id="printPoster">🖨 列印 A4</button>
       <button class="btn ghost" id="showEssay">📄 看完整文章</button>
@@ -1636,19 +1638,35 @@ function Student(preview){
     if (!confirm("要開始調一碗新的嗎？目前的內容會清空（已送出的作品不會消失）。")) return;
     D = newDraft(); if (preview) D.maxStep = 5; save(); fill(); showStep(1);
   };
-  $("#dlCard").onclick = async () => {
+  async function savePoster(btn, label){
     const src = $("#pWrap .poster");
-    if (!src || !window.html2canvas) { alert("圖片工具還沒載入，請直接截圖海報。"); return; }
-    const b = $("#dlCard"); b.textContent = "製作中…"; b.disabled = true;
+    if (!src || !window.html2canvas) { alert("圖片工具還沒載入，請直接截圖海報。"); return false; }
+    btn.textContent = "製作中…"; btn.disabled = true;
     const tmp = document.createElement("div"); tmp.style.cssText = "position:fixed;left:-10000px;top:0;";
     const p = src.cloneNode(true); p.style.transform = "none"; p.style.position = "static"; tmp.appendChild(p); document.body.appendChild(tmp);
+    let ok = true;
     try {
       const c = await html2canvas(p.querySelector(".recipe"), {scale:3, backgroundColor:null, useCORS:true, windowWidth:900});
       const link = document.createElement("a");
       link.download = `情感海報_${who.cls}_${who.seat}_${D.last.food}.png`;
       link.href = c.toDataURL("image/png"); link.click();
-    } catch(e){ alert("存圖失敗，請直接截圖海報。"); }
-    tmp.remove(); b.textContent = "⬇ 存成海報圖片"; b.disabled = false;
+    } catch(e){ ok = false; alert("存圖失敗，請直接截圖海報。"); }
+    tmp.remove(); btn.textContent = label; btn.disabled = false;
+    return ok;
+  }
+  $("#dlCard").onclick = () => savePoster($("#dlCard"), "⬇ 存成海報圖片");
+
+  /* 分享到 Padlet：先存圖，再開老師的 Padlet，讓學生把圖上傳上去 */
+  const PADLET = (window.MZ_CONFIG && window.MZ_CONFIG.padlet) || "";
+  if (PADLET) $("#toPadlet").hidden = false;
+  $("#toPadlet").onclick = async () => {
+    const win = window.open(PADLET, "_blank");   // 先開分頁，避免被瀏覽器擋下
+    const ok = await savePoster($("#toPadlet"), "📌 分享到 Padlet");
+    const tip = $("#padletTip");
+    tip.hidden = false;
+    tip.innerHTML = (ok ? "✅ 海報圖片已存到你的「下載」資料夾。<br>" : "") +
+      "接著到 Padlet 分頁：按右下角「＋」→ 上傳剛剛存好的海報圖片 → 標題寫「座號＋姓名＋料理名稱」→ 發布。" +
+      (win ? "" : `<br>Padlet 沒有自動打開？<a href="${PADLET}" target="_blank" rel="noopener">點這裡開啟</a>`);
   };
 
   /* 使用時間：只算畫面開著的秒數 */

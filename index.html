@@ -494,6 +494,8 @@ body:not(.screen)::before{content:"";position:fixed;inset:0;pointer-events:none;
 .modal-card.wide{max-width:700px;background:transparent;padding:0}
 .modal-card h2{font-family:var(--serif);font-weight:900;margin:4px 0 2px;font-size:28px}
 .reg-head{display:flex;gap:14px;align-items:flex-start}
+.cloud-pill{font-size:13px;color:#5B6478;margin-left:8px;white-space:nowrap}
+.cloud-pill.bad{color:#B3392A}
 .teacher-link{display:block;text-align:center;margin-top:16px;font-size:15px}
 .x{position:absolute;top:10px;right:12px;border:0;background:#fff;border-radius:50%;width:40px;height:40px;font-size:20px;z-index:3;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 
@@ -621,7 +623,7 @@ a,.link{color:var(--toast)}
 
   <div id="work" hidden>
   <div class="mini-head no-print"><button class="link" id="toCover">← 回首頁</button><b>回味製研所・情感特調</b></div>
-  <div class="who-bar no-print"><span id="sendPill" class="st-pill"></span><span class="sp"></span><span id="whoText"></span><button class="link" id="changeWho">更換</button></div>
+  <div class="who-bar no-print"><span id="sendPill" class="st-pill"></span><span id="cloudPill" class="cloud-pill" hidden></span><span class="sp"></span><span id="whoText"></span><button class="link" id="changeWho">更換</button></div>
   <div class="resend-tip" id="resendTip" hidden>✏️ 你已經交過件，但之後又修改了內容。改好後記得到工序肆按「完成特調」<b>重新交件</b>。</div>
 
   <div class="pv-bar no-print" id="pvBar" hidden>
@@ -1247,7 +1249,54 @@ function Student(preview){
     $$("#stepper button").forEach(b => { b.querySelector(".ck").textContent = validate(+b.dataset.go) ? "" : "✓"; });
     updateMap();
   }
-  const save = () => { if (!preview) store.set(draftKey(), D); updateStatus(); };
+  const save = () => { if (!preview) { D.upd = Date.now(); store.set(draftKey(), D); cloudDirty = true; } updateStatus(); };
+
+  /* ☁️ 雲端進度：每 15 秒、換步驟、離開頁面時存一次；換電腦登記同樣班級座號姓名即可接著做 */
+  let cloudDirty = false, cloudBusy = false, cloudReady = false, cloudOff = !API || preview;
+  const cloudPill = (txt, bad) => { const p = $("#cloudPill"); if (!p) return; p.hidden = cloudOff; p.textContent = txt; p.classList.toggle("bad", !!bad); };
+  async function cloudSave(){
+    if (cloudOff || !cloudReady || !cloudDirty || cloudBusy || !who || !D) return;   // 先載入雲端、再存，避免空白蓋掉雲端
+    cloudBusy = true; cloudDirty = false;
+    try {
+      const r = await api({action:"draftSave", cls:who.cls, seat:who.seat, name:who.name, upd:D.upd || Date.now(), draft:JSON.stringify(D)});
+      cloudPill("☁️ 已存到雲端 " + new Date().toTimeString().slice(0, 5));
+    } catch(e){
+      const m = String(e && e.message || "");
+      if (m === "unknown action") { cloudOff = true; cloudPill(""); }   // 後端還沒更新：安靜略過
+      else if (m === "name") cloudPill("☁️ 雲端存檔失敗：這個座號已有別的姓名，請確認登記資料", true);
+      else { cloudDirty = true; cloudPill("☁️ 暫時存不到雲端，會再試（這台電腦仍有存）", true); }
+    }
+    cloudBusy = false;
+  }
+  async function cloudLoad(localUpd){
+    cloudReady = false;
+    if (cloudOff || !who) return;
+    const work = $("#work"); work.inert = true; cloudPill("☁️ 正在從雲端載入進度…");
+    try {
+      const r = await Promise.race([
+        api({action:"draftLoad", cls:who.cls, seat:who.seat, name:who.name}),
+        new Promise(res => setTimeout(() => res({timeout:true}), 8000))]);
+      if (r && r.ok && r.draft && (Number(r.upd) || 0) > (localUpd || 0)) {
+        D = Object.assign(newDraft(), JSON.parse(r.draft));
+        store.set(draftKey(), D);
+        fill();
+        if (D.done && D.last) showFinal(); else showStep(Math.min(D.step, D.maxStep));
+        updateStatus();
+        cloudPill("☁️ 已載入雲端進度");
+      } else if (r && r.ok) { cloudPill("☁️ 雲端進度已同步"); if (D.upd) cloudDirty = true; }
+      else cloudPill("☁️ 無法連到雲端，先用這台電腦的進度", true);
+    } catch(e){
+      if (String(e && e.message) === "unknown action") { cloudOff = true; cloudPill(""); }
+      else cloudPill("☁️ 無法連到雲端，先用這台電腦的進度", true);
+    }
+    work.inert = false; cloudReady = true;
+  }
+  if (!cloudOff) {
+    timers.push(setInterval(cloudSave, 15000));
+    if (window._mzVis) document.removeEventListener("visibilitychange", window._mzVis);
+    window._mzVis = () => { if (document.hidden) cloudSave(); };
+    document.addEventListener("visibilitychange", window._mzVis);
+  }
   const getPic = () => D.picMode === "draw" ? D.drawPic : D.upPic;
 
   /* 登記 */
@@ -1427,7 +1476,7 @@ function Student(preview){
   function showErr(n, msg){ const el = $("#err" + n); el.textContent = msg; const st = $(`.stage[data-step="${n}"]`); st.classList.remove("shake"); void st.offsetWidth; st.classList.add("shake"); }
   function clearErr(n){ const el = $("#err" + n); if (el) el.textContent = ""; }
   function showStep(n){
-    D.step = n; save();
+    D.step = n; save(); cloudSave();
     $("#editor").hidden = false; $("#final").hidden = true;
     $$(".stage").forEach(s => s.hidden = !allOpen && +s.dataset.step !== n);
     $("#editor").classList.toggle("all-open", allOpen);
@@ -1689,6 +1738,7 @@ function Student(preview){
     $("#whoText").textContent = preview ? "老師預覽（不會記錄）" : `${who.cls} 班 ${who.seat} 號 ${who.name}`;
     D = preview ? Object.assign(newDraft(), {maxStep:5}) : Object.assign(newDraft(), store.get(draftKey(), {}));
     if (D.cardStyle === "night") D.cardStyle = "photo";
+    const startUpd = D.upd || 0;   // 記下本機版本時間（之後 showStep 會更新它）
     if (!bound) {
       bound = true;
       bind("food", "food", () => clearErr(1));
@@ -1701,6 +1751,7 @@ function Student(preview){
     fill();
     if (D.done && D.last) showFinal(); else showStep(Math.min(D.step, D.maxStep));
     updateStatus();
+    cloudDirty = false; cloudLoad(startUpd);
   }
   /* 封面 */
   function showWork(){ document.body.classList.remove("on-cover"); $("#cover").hidden = true; $("#work").hidden = false; window.scrollTo(0, 0); if (!D.done && D.picMode === "draw") requestAnimationFrame(fitPad); }
@@ -1720,7 +1771,7 @@ function Student(preview){
     else { st.innerHTML = `✏️ ${esc(name)}，你上次寫到工序${"壹貳參肆伍"[Math.min(d.step || 1, 5) - 1]}，<b>還沒交件</b>。`; btn.textContent = "繼續寫作 →"; }
   }
   $("#startBtn").onclick = () => { if (!who) return openReg(); if (!D || draftKey() !== curKey) start(); showWork(); };
-  $("#toCover").onclick = () => { save(); showCover(); };
+  $("#toCover").onclick = () => { save(); cloudSave(); showCover(); };
   $("#coverChange").onclick = openReg;
   /* 老師預覽工具 */
   function samplePic(){

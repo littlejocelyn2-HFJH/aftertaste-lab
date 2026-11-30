@@ -12,6 +12,10 @@ const DATA_SHEET = "data";
 const LOG_SHEET = "作品紀錄";
 const DATA_HEADERS = ["key", "班級", "座號", "姓名", "活動", "最多字數", "作品數", "最後完成", "最新料理", "最新情感", "最新圖片", "attemptsJSON"];
 const LOG_HEADERS = ["完成時間", "班級", "座號", "姓名", "料理", "共餐者", "第一段 外觀與滋味", "第二段 烹調與互動", "情感比例", "一句話總結", "總字數", "用時(秒)", "提醒", "第三段 領悟與成長", "海報風格"];
+const DRAFT_SHEET = "雲端草稿";
+const DRAFT_HEADERS = ["key", "班級", "座號", "姓名", "更新時間", "upd", "分段數"];
+const CHUNK = 45000;      // 每格最多字元（Google 試算表上限 50000）
+const MAX_CHUNKS = 40;    // 草稿最大約 1.8MB（含照片、手繪圖）
 const FLAVOR_NAMES = { sour: "微酸", sweet: "溫甜", bitter: "苦澀", spicy: "嗆辣", salty: "鹹香" };
 
 function doGet() {
@@ -26,6 +30,8 @@ function doPost(e) {
     if (req.action === "check") return json_({ ok: true, teacher: auth_(req.password) });
     if (req.action === "list") return json_(list_(req));
     if (req.action === "save") return json_(save_(req));
+    if (req.action === "draftSave") return json_(draftSave_(req));
+    if (req.action === "draftLoad") return json_(draftLoad_(req));
     if (req.action === "clearClass") return json_(clear_(req));
     return json_({ ok: false, error: "unknown action" });
   } catch (err) {
@@ -154,7 +160,7 @@ function clear_(req) {
   lock.waitLock(20000);
   try {
     let removed = 0;
-    [[DATA_SHEET, DATA_HEADERS], [LOG_SHEET, LOG_HEADERS]].forEach(function (p) {
+    [[DATA_SHEET, DATA_HEADERS], [LOG_SHEET, LOG_HEADERS], [DRAFT_SHEET, DRAFT_HEADERS]].forEach(function (p) {
       const sh = sheet_(p[0], p[1]);
       const v = sh.getDataRange().getValues();
       for (let i = v.length - 1; i >= 1; i--) {
@@ -165,4 +171,68 @@ function clear_(req) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ── 雲端草稿：學生換電腦也能接著做 ── */
+function who_(req) {
+  return {
+    cls: String(req.cls || "").trim().slice(0, 10),
+    seat: String(req.seat || "").trim().slice(0, 5),
+    name: String(req.name || "").trim().slice(0, 20)
+  };
+}
+
+function draftRow_(sh, key) {
+  const keys = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues() : [];
+  for (let i = 0; i < keys.length; i++) if (String(keys[i][0]) === key) return i + 2;
+  return -1;
+}
+
+function draftSave_(req) {
+  const w = who_(req);
+  if (!w.cls || !w.seat || !w.name) return { ok: false, error: "缺少班級、座號或姓名" };
+  const draft = String(req.draft || "");
+  if (!draft) return { ok: false, error: "沒有內容" };
+  const n = Math.ceil(draft.length / CHUNK);
+  if (n > MAX_CHUNKS) return { ok: false, error: "草稿太大（照片太大）" };
+  const parts = [];
+  for (let i = 0; i < n; i++) parts.push("~" + draft.slice(i * CHUNK, (i + 1) * CHUNK)); // 前綴 ~ 避免被當成公式
+  const upd = Number(req.upd) || Date.now();
+  const key = w.cls + "|" + w.seat + "|" + ACT;
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_(DRAFT_SHEET, DRAFT_HEADERS);
+    let row = draftRow_(sh, key);
+    if (row > 0) {
+      const old = sh.getRange(row, 1, 1, 7).getValues()[0];
+      if (String(old[3]).trim() !== w.name) return { ok: false, error: "name", msg: "這個班級座號已有其他姓名的存檔" };
+      if (Number(old[5]) > upd) return { ok: true, skipped: true, upd: Number(old[5]) }; // 雲端版本比較新，不覆蓋
+      const width = 7 + (Number(old[6]) || 0);
+      sh.getRange(row, 1, 1, Math.max(width, 7 + n)).clearContent();
+    } else {
+      row = sh.getLastRow() + 1;
+    }
+    const cells = [key, w.cls, w.seat, txt_(w.name, 20),
+      Utilities.formatDate(new Date(upd), "Asia/Taipei", "yyyy/MM/dd HH:mm:ss"), String(upd), String(n)].concat(parts);
+    sh.getRange(row, 1, 1, cells.length).setNumberFormat("@").setValues([cells]);
+    return { ok: true, upd: upd };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function draftLoad_(req) {
+  const w = who_(req);
+  if (!w.cls || !w.seat || !w.name) return { ok: false, error: "缺少班級、座號或姓名" };
+  const sh = sheet_(DRAFT_SHEET, DRAFT_HEADERS);
+  const row = draftRow_(sh, w.cls + "|" + w.seat + "|" + ACT);
+  if (row < 0) return { ok: true, draft: null };
+  const head = sh.getRange(row, 1, 1, 7).getValues()[0];
+  if (String(head[3]).trim() !== w.name) return { ok: true, draft: null, nameMismatch: true };
+  const n = Number(head[6]) || 0;
+  if (!n) return { ok: true, draft: null };
+  const parts = sh.getRange(row, 8, 1, n).getValues()[0].map(function (c) { return String(c).slice(1); });
+  return { ok: true, upd: Number(head[5]) || 0, draft: parts.join("") };
 }

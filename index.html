@@ -535,6 +535,13 @@ body.show-on{background:#F4EEE2;overflow:hidden}
 .shw-bar{display:flex;justify-content:space-between;align-items:center;padding:6px 18px 10px;font-size:18px;color:#6B6458}
 .shw-bar #shPos{font-family:var(--latin);font-size:22px;color:#3A3328}
 .shw-empty{font-size:4vw;color:#6B6458}
+.shw-wall{flex:1;overflow:auto;padding:1.6vh 1.6vw 0;display:grid;gap:1.2vw;align-content:start;justify-content:center}
+.shw-cell{cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:transform .15s}
+.shw-cell:hover{transform:translateY(-4px)}
+.shw-thumb{position:relative;overflow:hidden;background:#fff;box-shadow:0 10px 24px -14px rgba(60,40,20,.55);border-radius:4px}
+.shw-thumb .poster{pointer-events:none}
+.shw-cap{font-size:clamp(13px,1vw,20px);color:#3A3328;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.shw-cap small{color:#8A8174;margin-left:.4em}
 .scr{padding:2.2vw 3vw;min-height:100vh;display:flex;flex-direction:column}
 .scr-head{display:flex;align-items:center;gap:2vw;flex-wrap:wrap}
 .scr-head h1{font-family:var(--serif);font-weight:900;font-size:4vw;margin:0;flex:1;line-height:1.2}
@@ -947,12 +954,14 @@ a,.link{color:var(--toast)}
     </div>
     <div class="shw-grid" id="shGrid"></div>
     <div class="row" style="justify-content:center;margin:18px 0 40px">
-      <button class="btn toast big" id="shStart">開始展示 →</button>
+      <button class="btn toast big" id="shWallBtn">🧱 全班展示牆</button>
+      <button class="btn big" id="shStart">一張一張展示 →</button>
     </div>
-    <p class="note" style="text-align:center">展示中：← → 鍵、空白鍵或簡報器換頁｜點畫面右半邊下一張、左半邊上一張｜F 全螢幕｜Esc 回到選擇</p>
+    <p class="note" style="text-align:center">展示牆：點任一張放大，放大後 Esc 回到牆｜一張一張展示：← → 鍵、空白鍵或簡報器換頁，點右半邊下一張、左半邊上一張｜F 全螢幕</p>
   </div>
 </div>
 <div class="shw-stage" id="shStage" hidden>
+  <div class="shw-wall" id="shWall" hidden></div>
   <div class="shw-slide" id="shSlide"></div>
   <div class="shw-bar">
     <button class="link" id="shBack">✕ 結束</button>
@@ -2141,6 +2150,40 @@ function Show(){
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (box.isConnected) place(); });
     const es = host.querySelector(".shw-essay"); if (es) es.scrollTop = 0;
     $("#shPos").textContent = `${idx + 1} / ${list.length}　${r.seat} 號 ${r.name}`;
+    $("#shBack").textContent = fromWall ? "← 回展示牆" : "✕ 結束";
+  }
+  /* 全班展示牆：所有勾選的海報縮圖排成一面牆，點一張放大 */
+  let fromWall = false;
+  function wall(){
+    const host = $("#shWall");
+    host.hidden = false; $("#shSlide").hidden = true;
+    if (auto) clearInterval(auto); auto = null;
+    const W = host.clientWidth - 24, H = host.clientHeight - 16, n = list.length, gap = Math.max(10, window.innerWidth * .012), cap = 30;
+    let best = 0, cols = 1;
+    for (let c = 1; c <= n; c++) {           // 找出能一頁放下全部、且縮圖最大的欄數
+      const rows = Math.ceil(n / c);
+      const w = Math.min((W - gap * (c - 1)) / c, ((H - gap * (rows - 1)) / rows - cap) / 1.4142);
+      if (w > best) { best = w; cols = c; }
+    }
+    if (best < 100) { best = 100; cols = Math.max(1, Math.floor((W + gap) / (100 + gap))); }   // 太多人就允許捲動
+    const tw = Math.floor(best), th = Math.round(tw * 1.4142);
+    host.style.gridTemplateColumns = `repeat(${cols}, ${tw}px)`;
+    host.innerHTML = list.map((r, i) => {
+      const a = latestOf(r), st = STYLES.includes(a.style) ? a.style : "sketch";
+      return `<div class="shw-cell" data-i="${i}"><div class="shw-thumb" style="width:${tw}px;height:${th}px"><div class="poster">${renderCard(a, r.image || "", r, st)}</div></div>
+        <div class="shw-cap">${esc(r.seat)} 號 ${esc(r.name)}<small>${esc(a.food || "")}</small></div></div>`;
+    }).join("");
+    const place = () => $$(".shw-thumb", host).forEach(b => {
+      const p = b.querySelector(".poster"), d = fit(p), k = Math.min(tw / d.w, th / d.h);
+      p.style.transform = `translate(${(tw - d.w * k) / 2}px,0) scale(${k})`;
+    });
+    place();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (host.isConnected && !host.hidden) place(); });
+    $("#shPos").textContent = `${cls} 班・全班展示牆・${n} 件作品（點一張放大）`;
+    $("#shBack").textContent = "✕ 結束";
+  }
+  function openSlide(i){
+    idx = i; $("#shWall").hidden = true; $("#shSlide").hidden = false; slide(); restartAuto();
   }
   function go(d){ if (!list.length) return; idx = (idx + d + list.length) % list.length; slide(); restartAuto(); }
   function restartAuto(){
@@ -2149,21 +2192,26 @@ function Show(){
     auto = sec ? setInterval(() => { idx = (idx + 1) % list.length; slide(); }, sec * 1000) : null;
     if (auto) timers.push(auto);
   }
-  function start(){
+  function start(asWall){
     const seats = picked();
     list = records.filter(r => String(r.cls) === cls && seats.includes(String(r.seat))).sort((a, b) => a.seat - b.seat);
     if ($("#shOrder").value === "rand") for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
     if (!list.length) { alert("請至少勾選一位同學。"); return; }
     idx = 0; $("#shPick").hidden = true; $("#shStage").hidden = false; document.body.classList.add("show-on");
-    slide(); restartAuto();
+    fromWall = !!asWall;
+    if (asWall) wall(); else { $("#shWall").hidden = true; $("#shSlide").hidden = false; slide(); restartAuto(); }
   }
+  const inWall = () => !$("#shWall").hidden;
+  function back(){ if (fromWall && !inWall()) wall(); else stop(); }
   function stop(){
     if (auto) clearInterval(auto); auto = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     $("#shStage").hidden = true; $("#shPick").hidden = false; document.body.classList.remove("show-on");
   }
-  $("#shStart").onclick = start;
-  $("#shBack").onclick = e => { e.stopPropagation(); stop(); };
+  $("#shStart").onclick = () => start(false);
+  $("#shWallBtn").onclick = () => start(true);
+  $("#shWall").onclick = e => { const c = e.target.closest(".shw-cell"); if (c) openSlide(+c.dataset.i); };
+  $("#shBack").onclick = e => { e.stopPropagation(); back(); };
   const fs = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else document.documentElement.requestFullscreen().catch(() => {}); };
   $("#shFs").onclick = e => { e.stopPropagation(); fs(); };
   $("#shSlide").onclick = e => {
@@ -2173,14 +2221,15 @@ function Show(){
   if (window._mzShowKey) document.removeEventListener("keydown", window._mzShowKey);
   window._mzShowKey = e => {
     if (location.hash !== "#show" || $("#shStage").hidden) return;
+    if (inWall()) { if (e.key === "Escape" && !document.fullscreenElement) stop(); else if (e.key === "f" || e.key === "F") fs(); return; }
     if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); go(1); }
     else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(-1); }
-    else if (e.key === "Escape" && !document.fullscreenElement) stop();
+    else if (e.key === "Escape" && !document.fullscreenElement) back();
     else if (e.key === "f" || e.key === "F") fs();
   };
   document.addEventListener("keydown", window._mzShowKey);
   if (window._mzShowResize) window.removeEventListener("resize", window._mzShowResize);
-  window._mzShowResize = () => { if (location.hash === "#show" && !$("#shStage").hidden) slide(); };
+  window._mzShowResize = () => { if (location.hash === "#show" && !$("#shStage").hidden) { if (inWall()) wall(); else slide(); } };
   window.addEventListener("resize", window._mzShowResize);
   load();
 }

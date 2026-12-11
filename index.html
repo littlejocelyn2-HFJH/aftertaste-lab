@@ -518,6 +518,23 @@ tr.flag td{background:#FFF0EC}
 
 /* ── 大屏 ── */
 body.screen{background:#16130F;color:#F6F1E7}
+/* ── 作品展示 ── */
+.shw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.shw-item{display:flex;gap:10px;align-items:flex-start;background:#fff;border:2px solid #E4DCCB;border-radius:14px;padding:12px;cursor:pointer;font-size:16px}
+.shw-item.on{border-color:#D9442B;background:#FFF6E2}
+.shw-item input{width:20px;height:20px;margin-top:2px;flex:none}
+.shw-item small{display:block;color:#6B6458;font-size:13px}
+body.show-on{background:#F4EEE2;overflow:hidden}
+.shw-stage{position:fixed;inset:0;background:#F4EEE2;display:flex;flex-direction:column;user-select:none}
+.shw-slide{flex:1;display:flex;align-items:center;justify-content:center;gap:3vw;padding:2vh 3vw 0;min-height:0}
+.shw-poster{position:relative;overflow:hidden;flex:none;box-shadow:0 18px 50px -20px rgba(60,40,20,.45);border-radius:6px}
+.shw-essay{flex:1;max-width:52vw;max-height:92vh;overflow:auto;background:#fff;border-radius:20px;padding:3vh 2.4vw;box-shadow:0 18px 40px -26px rgba(36,48,94,.45);color:#1E2433}
+.shw-essay .essay{max-width:none;margin:0;box-shadow:none;padding:0;background:transparent;font-size:clamp(18px,1.55vw,30px);line-height:1.8}
+.shw-essay .essay *{font-size:inherit}
+.shw-essay .essay h1,.shw-essay .essay h2,.shw-essay .essay h3{font-size:1.35em}
+.shw-bar{display:flex;justify-content:space-between;align-items:center;padding:6px 18px 10px;font-size:18px;color:#6B6458}
+.shw-bar #shPos{font-family:var(--latin);font-size:22px;color:#3A3328}
+.shw-empty{font-size:4vw;color:#6B6458}
 .scr{padding:2.2vw 3vw;min-height:100vh;display:flex;flex-direction:column}
 .scr-head{display:flex;align-items:center;gap:2vw;flex-wrap:wrap}
 .scr-head h1{font-family:var(--serif);font-weight:900;font-size:4vw;margin:0;flex:1;line-height:1.2}
@@ -840,6 +857,7 @@ a,.link{color:var(--toast)}
       <button class="btn small" id="tLogin">登入</button>
       <button class="btn small ghost" id="tLogout" hidden>登出</button>
       <button class="btn small toast" id="goScreen" hidden>📺 開啟大屏</button>
+      <button class="btn small toast" id="goShow" hidden>📽 作品展示</button>
 
       <span id="tState" class="note"></span>
     </div>
@@ -900,6 +918,48 @@ a,.link{color:var(--toast)}
   </div>
 </div>
 <div class="modal" id="viewer" hidden><div class="modal-card wide"><button class="x" id="vClose" aria-label="關閉">✕</button><div id="vHost"></div></div></div>
+</template>
+
+<!-- ═════════ 作品展示 ═════════ -->
+<template id="tpl-show">
+<div class="shw-pick" id="shPick">
+  <div class="wrap">
+    <header class="t-head">
+      <span class="tag butter" data-v>作品展示</span>
+      <div><h1>📽 選擇要展示的作品</h1><p><a href="#scores">← 回教師後台</a></p></div>
+    </header>
+    <div class="panel" id="shMsg" hidden></div>
+    <div class="panel" id="shOpts">
+      <div class="row">
+        <span>班級</span><select id="shCls"></select>
+        <button class="btn small ghost" id="shAll">全選</button>
+        <button class="btn small ghost" id="shNone">全不選</button>
+        <span class="note" id="shCount"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label>展示內容
+          <select id="shMode"><option value="poster">只放海報</option><option value="both">海報＋完整文章</option></select></label>
+        <label>換頁
+          <select id="shAuto"><option value="0">手動（← → 鍵）</option><option value="10">每 10 秒</option><option value="20">每 20 秒</option><option value="30">每 30 秒</option></select></label>
+        <label>順序
+          <select id="shOrder"><option value="seat">依座號</option><option value="rand">隨機</option></select></label>
+      </div>
+    </div>
+    <div class="shw-grid" id="shGrid"></div>
+    <div class="row" style="justify-content:center;margin:18px 0 40px">
+      <button class="btn toast big" id="shStart">開始展示 →</button>
+    </div>
+    <p class="note" style="text-align:center">展示中：← → 鍵、空白鍵或簡報器換頁｜點畫面右半邊下一張、左半邊上一張｜F 全螢幕｜Esc 回到選擇</p>
+  </div>
+</div>
+<div class="shw-stage" id="shStage" hidden>
+  <div class="shw-slide" id="shSlide"></div>
+  <div class="shw-bar">
+    <button class="link" id="shBack">✕ 結束</button>
+    <span id="shPos"></span>
+    <button class="link" id="shFs">⛶ 全螢幕</button>
+  </div>
+</div>
 </template>
 
 <!-- ═════════ 大屏 ═════════ -->
@@ -1223,6 +1283,7 @@ function route(){
   const h = location.hash;
   if (h === "#scores") Teacher();
   else if (h === "#screen") Screen();
+  else if (h === "#show") Show();
   else if (h === "#preview") Student(true);
   else Student(false);
 }
@@ -1823,7 +1884,7 @@ function Teacher(){
     render();
   }
   function render(){
-    $("#tpw").hidden = teacher; $("#tLogin").hidden = teacher; $("#tLogout").hidden = !teacher; $("#goScreen").hidden = !teacher;
+    $("#tpw").hidden = teacher; $("#tLogin").hidden = teacher; $("#tLogout").hidden = !teacher; $("#goScreen").hidden = !teacher; $("#goShow").hidden = !teacher;
     if (teacher) $("#tState").textContent = "老師已登入";
     $("#tOnly").hidden = !teacher;
     const classes = [...new Set(records.map(r => String(r.cls)))].sort();
@@ -1879,6 +1940,7 @@ function Teacher(){
   $("#tpw").addEventListener("keydown", e => { if (e.key === "Enter") $("#tLogin").click(); });
   $("#tLogout").onclick = () => { pw = ""; ss.set("mzd_tpw", ""); ss.set("mzd_local_t", ""); teacher = false; $("#tState").textContent = ""; load(); };
   $("#goScreen").onclick = () => { location.hash = "#screen"; };
+  $("#goShow").onclick = () => { location.hash = "#show"; };
   $("#goPreview").onclick = () => { location.hash = "#preview"; };
   $("#overview").innerHTML = overviewHTML(); applyV($("#overview"));
   $("#ovBox").addEventListener("toggle", () => { $(".ov-arrow").textContent = $("#ovBox").open ? "收合 ▴" : "展開 ▾"; });
@@ -2000,6 +2062,129 @@ function overviewHTML(){
 }
 
 /* ═════════ 大屏 ═════════ */
+/* ═════════ 作品展示（老師投影用，只放海報與文章，不放用時與提醒） ═════════ */
+function Show(){
+  mount("#tpl-show");
+  const pw = ss.get("mzd_tpw");
+  let records = [], cls = store.get("mzd_tcls", ""), list = [], idx = 0, auto = null;
+  const selKey = () => "mzd_show_" + cls;
+  const latestOf = r => (r.attempts || []).slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-1)[0];
+  function msg(html){ const m = $("#shMsg"); m.hidden = !html; m.innerHTML = html || ""; }
+
+  async function load(){
+    msg("讀取中…");
+    try {
+      let teacher = false;
+      if (API) { const r = await api({action:"list", password:pw || undefined}); records = r.records || []; teacher = !!r.teacher; }
+      else { records = LDB.list(); teacher = !!ss.get("mzd_local_t"); }
+      if (!teacher) { msg('要先在 <a href="#scores">教師後台</a> 用老師密碼登入，才能展示作品。'); $("#shOpts").hidden = true; return; }
+      msg("");
+    } catch(e){ msg("讀取失敗：" + esc(e.message)); return; }
+    records = records.filter(r => latestOf(r));
+    renderPick();
+  }
+  function renderPick(){
+    const classes = [...new Set(records.map(r => String(r.cls)))].sort();
+    if (!classes.includes(cls)) {
+      const cnt = {}; records.forEach(r => cnt[r.cls] = (cnt[r.cls] || 0) + 1);
+      cls = classes.slice().sort((a, b) => (cnt[b] || 0) - (cnt[a] || 0))[0] || "";
+    }
+    $("#shCls").innerHTML = classes.map(c => `<option${c === cls ? " selected" : ""}>${esc(c)}</option>`).join("") || "<option>—</option>";
+    const rs = records.filter(r => String(r.cls) === cls).sort((a, b) => a.seat - b.seat);
+    const saved = store.get(selKey(), null);
+    $("#shGrid").innerHTML = rs.length ? rs.map(r => {
+      const on = !saved || saved.includes(String(r.seat));
+      const a = latestOf(r);
+      return `<label class="shw-item${on ? " on" : ""}"><input type="checkbox" data-seat="${esc(r.seat)}"${on ? " checked" : ""}>
+        <span><b>${esc(r.seat)} 號 ${esc(r.name)}</b><small>${esc(a.food || "")}・${a.chars || 0} 字</small></span></label>`;
+    }).join("") : "<p class='note'>這個班還沒有作品。</p>";
+    count();
+  }
+  const picked = () => $$("#shGrid input:checked").map(i => i.dataset.seat);
+  function count(){
+    $$("#shGrid .shw-item").forEach(l => l.classList.toggle("on", l.querySelector("input").checked));
+    $("#shCount").textContent = `已選 ${picked().length} 位`;
+  }
+  $("#shGrid").addEventListener("change", () => { store.set(selKey(), picked()); count(); });
+  $("#shAll").onclick = () => { $$("#shGrid input").forEach(i => i.checked = true); store.set(selKey(), picked()); count(); };
+  $("#shNone").onclick = () => { $$("#shGrid input").forEach(i => i.checked = false); store.set(selKey(), picked()); count(); };
+  $("#shCls").onchange = e => { cls = e.target.value; store.set("mzd_tcls", cls); renderPick(); };
+  ["shMode", "shAuto", "shOrder"].forEach(id => {
+    const v = store.get("mzd_" + id, null); if (v != null) $("#" + id).value = v;
+    $("#" + id).onchange = e => store.set("mzd_" + id, e.target.value);
+  });
+
+  /* 海報排版：與學生端相同，先排進 A4，放不下再等比例放大畫布 */
+  function fit(p){
+    const r = p.querySelector(".recipe"); let tf = 25, w = 794;
+    const set = () => { r.style.setProperty("--tf", tf + "px"); p.style.setProperty("--pw", w + "px"); p.style.setProperty("--ph", Math.round(w * 1.4142) + "px"); };
+    set();
+    while (r.scrollHeight > w * 1.4142 + 1 && tf > 21) { tf -= .5; set(); }
+    while (r.scrollHeight > w * 1.4142 + 1 && w < 1400) { w += 20; set(); }
+    return {w, h: Math.max(Math.round(w * 1.4142), r.scrollHeight)};
+  }
+  function slide(){
+    const host = $("#shSlide");
+    if (!list.length) { host.innerHTML = "<div class='shw-empty'>沒有選擇任何作品</div>"; $("#shPos").textContent = ""; return; }
+    const r = list[idx], a = latestOf(r), both = $("#shMode").value === "both";
+    const st = STYLES.includes(a.style) ? a.style : "sketch";
+    host.innerHTML = `<div class="shw-poster"><div class="poster">${renderCard(a, r.image || "", r, st)}</div></div>` +
+      (both ? `<div class="shw-essay">${renderEssay(a, r)}</div>` : "");
+    const box = host.querySelector(".shw-poster"), p = box.querySelector(".poster");
+    const place = () => {
+      const d = fit(p);
+      const availH = host.clientHeight - 16, availW = (both ? host.clientWidth * .42 : host.clientWidth - 32);
+      const k = Math.min(availH / d.h, availW / d.w);
+      p.style.transform = `scale(${k})`; box.style.width = d.w * k + "px"; box.style.height = d.h * k + "px";
+    };
+    place();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (box.isConnected) place(); });
+    const es = host.querySelector(".shw-essay"); if (es) es.scrollTop = 0;
+    $("#shPos").textContent = `${idx + 1} / ${list.length}　${r.seat} 號 ${r.name}`;
+  }
+  function go(d){ if (!list.length) return; idx = (idx + d + list.length) % list.length; slide(); restartAuto(); }
+  function restartAuto(){
+    if (auto) clearInterval(auto);
+    const sec = +$("#shAuto").value;
+    auto = sec ? setInterval(() => { idx = (idx + 1) % list.length; slide(); }, sec * 1000) : null;
+    if (auto) timers.push(auto);
+  }
+  function start(){
+    const seats = picked();
+    list = records.filter(r => String(r.cls) === cls && seats.includes(String(r.seat))).sort((a, b) => a.seat - b.seat);
+    if ($("#shOrder").value === "rand") for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    if (!list.length) { alert("請至少勾選一位同學。"); return; }
+    idx = 0; $("#shPick").hidden = true; $("#shStage").hidden = false; document.body.classList.add("show-on");
+    slide(); restartAuto();
+  }
+  function stop(){
+    if (auto) clearInterval(auto); auto = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    $("#shStage").hidden = true; $("#shPick").hidden = false; document.body.classList.remove("show-on");
+  }
+  $("#shStart").onclick = start;
+  $("#shBack").onclick = e => { e.stopPropagation(); stop(); };
+  const fs = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else document.documentElement.requestFullscreen().catch(() => {}); };
+  $("#shFs").onclick = e => { e.stopPropagation(); fs(); };
+  $("#shSlide").onclick = e => {
+    if (e.target.closest(".shw-essay")) return;   // 點文章區不換頁（方便捲動）
+    go(e.clientX > window.innerWidth / 2 ? 1 : -1);
+  };
+  if (window._mzShowKey) document.removeEventListener("keydown", window._mzShowKey);
+  window._mzShowKey = e => {
+    if (location.hash !== "#show" || $("#shStage").hidden) return;
+    if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); go(1); }
+    else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(-1); }
+    else if (e.key === "Escape" && !document.fullscreenElement) stop();
+    else if (e.key === "f" || e.key === "F") fs();
+  };
+  document.addEventListener("keydown", window._mzShowKey);
+  if (window._mzShowResize) window.removeEventListener("resize", window._mzShowResize);
+  window._mzShowResize = () => { if (location.hash === "#show" && !$("#shStage").hidden) slide(); };
+  window.addEventListener("resize", window._mzShowResize);
+  load();
+}
+
 function Screen(){
   mount("#tpl-screen");
   document.body.className = "screen";
